@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { Data, NtExecutable, NtExecutableResource, Resource } = require('resedit');
 const manifest = require('../package.json');
 
 if (process.platform !== 'win32' || process.arch !== 'x64') {
@@ -16,11 +17,33 @@ fs.mkdirSync(output, { recursive: true });
 const stage = fs.mkdtempSync(path.join(output, 'build-'));
 const folder = path.join(stage, folderName);
 const resources = path.join(folder, 'resources', 'app');
+const executable = path.join(folder, 'Ke Truyen.exe');
 fs.cpSync(runtime, folder, {
   recursive: true,
   filter: source => path.basename(source) !== 'default_app.asar',
 });
-fs.renameSync(path.join(folder, 'electron.exe'), path.join(folder, 'Ke Truyen.exe'));
+fs.renameSync(path.join(folder, 'electron.exe'), executable);
+const image = NtExecutable.from(fs.readFileSync(executable));
+const windowsResources = NtExecutableResource.from(image);
+const iconGroups = Resource.IconGroupEntry.fromEntries(windowsResources.entries);
+if (iconGroups.length !== 1) throw new Error('Không tìm thấy nhóm biểu tượng mặc định của tệp Windows.');
+const [iconGroup] = iconGroups;
+const icon = Data.IconFile.from(fs.readFileSync(path.join(root, 'src', 'ui', 'assets', 'icon.ico')));
+Resource.IconGroupEntry.replaceIconsForResource(windowsResources.entries, iconGroup.id, iconGroup.lang,
+  icon.icons.map(item => item.data));
+for (const version of Resource.VersionInfo.fromEntries(windowsResources.entries)) {
+  for (const language of version.getAllLanguagesForStringValues()) {
+    version.setStringValues(language, {
+      FileDescription: manifest.productName,
+      ProductName: manifest.productName,
+      InternalName: 'KeTruyen',
+      OriginalFilename: path.basename(executable),
+    });
+  }
+  version.outputToResourceEntries(windowsResources.entries);
+}
+windowsResources.outputResource(image);
+fs.writeFileSync(executable, Buffer.from(image.generate()));
 fs.mkdirSync(resources, { recursive: true });
 fs.cpSync(path.join(root, 'src'), path.join(resources, 'src'), { recursive: true });
 fs.writeFileSync(path.join(resources, 'package.json'), JSON.stringify({

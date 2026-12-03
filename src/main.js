@@ -8,7 +8,9 @@ const { demoPage } = require('./demo');
 
 const testing = process.env.KE_TRUYEN_TEST === '1' && !app.isPackaged;
 const testNetwork = testing ? require('../test/network') : null;
+const windowsAppId = app.isPackaged && process.platform === 'win32' ? 'Duc1011.KeTruyen' : null;
 app.setName('Kệ Truyện');
+if (windowsAppId) app.setAppUserModelId(windowsAppId);
 if (testing && process.env.KE_TRUYEN_TEST_DATA) app.setPath('userData', process.env.KE_TRUYEN_TEST_DATA);
 protocol.registerSchemesAsPrivileged([
   { scheme: 'ke-truyen-mau', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -316,6 +318,14 @@ function createWindow() {
     icon: path.join(__dirname, 'ui', 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
+  if (windowsAppId) {
+    window.setAppDetails({
+      appId: windowsAppId,
+      appIconPath: path.join(__dirname, 'ui', 'assets', 'icon.ico'),
+      relaunchCommand: '"' + process.execPath + '"',
+      relaunchDisplayName: app.getName(),
+    });
+  }
   window.removeMenu();
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

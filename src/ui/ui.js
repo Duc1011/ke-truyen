@@ -50,7 +50,7 @@ const cover = book => book.hasCover ?
 
 function sidebar() {
   return '<aside class="sidebar">' +
-    '<button class="brand" data-action="home" title="Kệ Truyện"><span class="brand-icon">' + icon('brand') +
+    '<button class="brand" data-action="home" title="Kệ Truyện"><span class="brand-icon"><img src="assets/icon.svg" alt="">' +
     '</span><span>Kệ Truyện</span></button>' +
     '<nav aria-label="Điều hướng thư viện">' +
     button('home', 'Thư viện', 'grid', 'nav-button ' + (state.tab === 'all' ? 'selected' : '')) +
