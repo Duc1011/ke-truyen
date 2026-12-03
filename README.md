@@ -1,51 +1,80 @@
 # Kệ Truyện
 
-Kệ Truyện là ứng dụng desktop tiếng Việt để lưu link truyện tranh, mở chương đã đọc và tìm lại truyện khi một nguồn ngừng hoạt động.
+<img src="src/ui/assets/icon.svg" alt="Logo ba quyển sách của Kệ Truyện" width="80" />
 
-## Mở trên Windows
+Kệ Truyện là ứng dụng Windows tiếng Việt để lưu link truyện tranh, đọc ngay trong ứng dụng và mở lại chương đang đọc dở. Thư viện và tiến độ được lưu trên máy bằng SQLite.
 
-**Bản chạy thử Windows x64.** Giải nén toàn bộ `Ke-Truyen-1.0.0-win-x64.zip` vào một thư mục, rồi chạy `Ke Truyen.exe`. Bản này có sẵn Chromium và SQLite. Giữ các tệp và thư mục đi cùng tệp `.exe`. Bản chạy thử chưa có chữ ký số của nhà phát hành.
+## Chạy trên Windows
 
-**Chạy từ mã nguồn.** Cài Node.js 24 trở lên trên Windows x64, mở PowerShell tại thư mục dự án rồi chạy hai lệnh sau. Lần cài đầu cần mạng để tải Electron.
+Cần **Windows x64**, **Node.js 24 trở lên** và **Git** nếu tải mã nguồn bằng lệnh bên dưới. Lần cài đầu cần kết nối mạng để tải các gói và Electron.
 
-~~~powershell
+```powershell
+git clone https://github.com/Duc1011/ke-truyen.git
+cd ke-truyen
 npm.cmd ci
 npm.cmd start
-~~~
+```
 
-Nếu tệp chạy Electron chưa được tải sau bước cài, chạy `node node_modules\electron\install.js` rồi mở lại ứng dụng.
+Nếu thư viện đang trống, chọn **Mở truyện mẫu** để thử trình đọc ngay. Truyện mẫu đi kèm ứng dụng và có thể mở khi mất mạng.
 
 ## Sử dụng
 
-- **Thêm truyện.** Dán địa chỉ truyện hoặc chương trên màn hình thư viện rồi nhấn Enter. Sửa các trường trong bản xem trước và bấm **Lưu truyện**. Bạn có thể nhập tên và thêm danh sách chương bằng tay. Với thư viện trống, **Mở truyện mẫu** sẽ mở bộ Đèn qua phố.
-- **Đọc tiếp.** Bấm **Đọc tiếp** từ thẻ truyện hoặc trang chi tiết. Dùng danh sách chương trên thanh đọc để chuyển chương, hoặc dùng **Chỉnh tiến độ** để ghi chương thủ công. Khi nhận diện được vị trí cuộn của trang, ứng dụng lưu và khôi phục vị trí đó.
-- **Đổi link nguồn.** Mở truyện rồi bấm **Đổi link**. Nếu nguồn đã trả 404 hoặc 410, bạn có thể dùng **Dán link mới** ngay trên thẻ truyện. Kiểm tra tên trên nguồn mới rồi xác nhận. Khi cần đối chiếu cách đánh số, **Đọc tiếp** sẽ hiện chương đã lưu cùng danh sách chọn và ô dán link chương tương ứng.
-- **Tìm và đọc khi không có mạng.** Dùng ô tìm theo tên, mục **Đang đọc** theo thứ tự mở gần đây, hoặc nút giao diện sáng và tối trong thanh bên. SQLite lưu thư viện, bìa đã tải được, nguồn và tiến độ tại `%APPDATA%\Kệ Truyện\thu-vien.sqlite`. Hãy đóng ứng dụng trước khi sao lưu thư mục dữ liệu. Nội dung chương trực tuyến cần kết nối tới nguồn.
+| Việc cần làm | Cách thực hiện |
+| --- | --- |
+| Thêm truyện từ link | Nhập URL vào ô **Dán link truyện hoặc chương** rồi nhấn Enter. Xem lại tên, bìa, tác giả, mô tả và danh sách chương trước khi lưu. Bạn có thể tự điền các trường còn trống. Link đã có sẽ mở mục tương ứng trong thư viện. |
+| Đọc tiếp | Chọn **Đọc tiếp** để mở chương gần nhất. Ứng dụng khôi phục vị trí cuộn khi nhận diện được trên cùng URL chương. Có thể ghi chương thủ công bằng **Chỉnh tiến độ**. |
+| Lấy thêm chương | Chọn **Làm mới danh sách** trong trang chi tiết. Ứng dụng thử lấy các chương của cùng bộ từ danh sách công khai, kể cả nguồn dùng nút tải thêm, tải khi cuộn, phân trang hoặc có danh sách trong trình đọc. |
+| Đổi link nguồn | Chọn **Đổi link** và xác nhận sau khi xem trước. Nếu nguồn mới đánh số khác, giữ chương đã đọc dở để bạn chọn chương tương ứng. |
+| Mở thư viện khi mất mạng | Bìa đã tải, thông tin truyện và tiến độ vẫn xem được. Chương trên website cần có kết nối đến nguồn. |
 
-Mức nhận diện phụ thuộc vào dữ liệu có cấu trúc, danh sách chương và cách hiển thị của từng website. Vị trí cuộn được khôi phục theo URL chương để tránh áp dụng tọa độ của một bố cục sang bố cục khác. Trang dùng vùng cuộn riêng, bố cục động hoặc cơ chế giới hạn truy cập có thể cần cập nhật chương thủ công.
+Dùng ô tìm kiếm để lọc theo tên, mở mục **Đang đọc** để xem theo lần mở gần nhất và đổi giao diện sáng hoặc tối ở thanh bên. Trình đọc lọc một số quảng cáo nhận diện được.
 
-## Kiểm thử và đóng gói
+### Khi nguồn có lỗi
 
-~~~powershell
+- Nếu nguồn trả về **404** hoặc **410**, thẻ truyện hiện **Link cũ không còn hoạt động** và nút **Dán link mới**. Nếu link mới lỗi, ứng dụng giữ nguồn và tiến độ đang lưu.
+- Khi mất mạng, hết thời gian chờ hoặc nguồn yêu cầu đăng nhập, ứng dụng báo tình trạng tương ứng. Có thể thử lại sau khi xử lý trên nguồn.
+- Cách lấy chương và bìa phụ thuộc vào cấu trúc từng website. Khi phát hiện còn thiếu chương, ứng dụng hiển thị số đã lấy và cho làm mới. Chương giới hạn truy cập vẫn cần quyền do website cấp.
+
+## Dữ liệu trên máy
+
+Cơ sở dữ liệu được lưu tại `%APPDATA%\Kệ Truyện\thu-vien.sqlite`. Tệp này lưu thông tin truyện, URL nguồn, ảnh bìa đã lưu và tiến độ đọc. Đóng ứng dụng trước khi sao lưu thư mục `%APPDATA%\Kệ Truyện`.
+
+## Kiểm thử
+
+```powershell
 npm.cmd test
+```
+
+Bộ kiểm thử khởi động Electron thật bằng Playwright, dùng các website mẫu chạy trên localhost và hồ sơ dữ liệu tạm. Ảnh chụp từ một số kịch bản nằm trong `test-results/`.
+
+| Kịch bản | Điều được kiểm tra |
+| --- | --- |
+| Trang có đủ dữ liệu hoặc thiếu metadata | Điền tên, bìa, tác giả, mô tả và chương từ trang mẫu. Nhập tên thủ công khi cần và nhận diện link trùng. |
+| Đọc tiếp sau khi đóng app | Mở lại đúng chương và khôi phục vị trí cuộn. |
+| Link lỗi và đổi nguồn | Giữ tiến độ khi nguồn trả 404. Khớp chương khi đổi tên miền và yêu cầu chọn khi lệch số. Giữ nguồn cũ nếu link mới lỗi. |
+| Mất mạng | Thư viện, bìa và tiến độ vẫn hiển thị. Tải lại chương sau khi có mạng. |
+| Danh sách chương | Loại chương của truyện gợi ý, sửa dữ liệu cũ và lấy đủ chương từ các trang mẫu dùng nhiều đợt tải hoặc phân trang. Báo thiếu nếu một trang kế tiếp gặp lỗi. |
+| Trình đọc | Chuyển chương và kiểm tra vùng quảng cáo mẫu được ẩn trong khi nội dung vẫn hiển thị. |
+
+## Đóng gói bản portable
+
+Sau khi cài các gói bằng `npm.cmd ci`, chạy lệnh sau trên Windows x64.
+
+```powershell
 npm.cmd run package:win
-~~~
+```
 
-Kiểm thử mở Electron thật và khởi động các trang mẫu trên localhost. Mỗi lượt dùng một thư mục dữ liệu tạm. Ảnh chụp giao diện được lưu vào `test-results`. Lệnh đóng gói tạo bản ZIP trong `release` và in đường dẫn thư mục chạy thử.
+Lệnh tạo `release/Ke-Truyen-1.0.0-win-x64.zip`. Giải nén **toàn bộ** ZIP rồi chạy `Ke Truyen.exe` trong thư mục `Ke-Truyen-win-x64`. Bản portable đã kèm Chromium và SQLite và hiện chưa có chữ ký số. Để ghim, mở ứng dụng rồi nhấp chuột phải vào logo trên thanh tác vụ và chọn **Pin to taskbar**.
 
-| Tình huống | Điều được kiểm tra |
-|---|---|
-| 1. Link đủ dữ liệu | Tên, bìa, tác giả, mô tả và ba chương được điền. Link truyện và link chương đã lưu mở cùng một mục. |
-| 2. Link thiếu dữ liệu | Các trường được để trống. Có thể nhập tên, lưu truyện và ghi chương thủ công. |
-| 3. Đọc tiếp sau khi mở lại | Mở lại đúng chương 2, khôi phục trang 2 tại vị trí cuộn 1.220 px. |
-| 4. Nguồn cũ trả 404 | Thẻ truyện giữ tên và chương đọc dở, đồng thời hiện trạng thái và nút dán link mới. |
-| 5. Đổi nguồn | Xem trước và đổi sang tên miền khác. Chương 2 được khớp ở nguồn cùng cách đánh số. Nguồn đánh số lại yêu cầu chọn chương 102. Link mới trả 404 giữ nguyên nguồn đang dùng. |
-| 6. Mất mạng | Giả lập mất kết nối của Chromium. Thư viện vẫn mở, còn ảnh bìa và tiến độ. Trình đọc tải lại được sau khi khôi phục mạng. |
+## Cấu trúc mã nguồn
 
-Các ca bổ sung kiểm tra dán link chương trước link bộ truyện, tìm kiếm không dấu, chỉnh thông tin, trang yêu cầu đăng nhập, quá thời gian chờ và truyện mẫu đi kèm.
+| Đường dẫn | Vai trò |
+| --- | --- |
+| [`src/main.js`](src/main.js) | Điều phối cửa sổ, luồng thêm truyện và trình đọc Electron. |
+| [`src/browser.js`](src/browser.js), [`src/inspect-page.js`](src/inspect-page.js), [`src/chapter-catalog.js`](src/chapter-catalog.js) | Tải trang và nhận diện dữ liệu truyện, ảnh bìa, danh sách chương. |
+| [`src/library.js`](src/library.js) | Lưu thư viện và tiến độ bằng SQLite. |
+| [`src/ui/`](src/ui/) | Giao diện tiếng Việt và tài nguyên. |
+| [`test/`](test/) | Bộ kiểm thử và máy chủ mẫu. |
+| [`scripts/package-win.js`](scripts/package-win.js) | Tạo bản portable Windows, nhúng logo và tên ứng dụng vào tệp thực thi. |
 
-## Mã nguồn và hình ảnh
-
-- `src/main.js` điều phối thư viện và cửa sổ đọc. `src/browser.js` và `src/inspect-page.js` mở và nhận diện nội dung trang. `src/library.js` lưu dữ liệu bằng SQLite.
-- `src/ui` chứa giao diện. `test` chứa kịch bản desktop và máy chủ mẫu. `scripts/package-win.js` đóng gói Windows x64.
-- Bản minh họa `src/ui/assets/pho-den.webp` được tạo bằng ImageGen tích hợp. Bìa `src/ui/assets/bia-mau.webp` được cắt từ ảnh này. Mô tả tạo ảnh yêu cầu minh họa manga in lưới nguyên bản với lữ khách áo xanh ngắm phố cảng dưới mưa và đèn lồng san hô, tông chàm, chủ thể bên phải và khoảng tối bên trái để đặt nội dung giao diện.
+Ảnh minh họa và bìa của truyện mẫu được tạo bằng ImageGen.
