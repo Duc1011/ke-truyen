@@ -1,7 +1,5 @@
 # Tiến độ nâng cấp Kệ Truyện
 
-Yêu cầu và thứ tự thực hiện nằm trong [PROMPT-nang-cap.md](PROMPT-nang-cap.md).
-
 ## Giai đoạn 0 · Đóng gói Windows
 
 - `scripts/package-win.js` dọn các thư mục build cũ, tạo bản chạy thử tại một đường dẫn cố định, giữ hai gói ngôn ngữ, đóng mã nguồn vào ASAR và đặt bốn fuse Electron.
@@ -64,7 +62,7 @@ Yêu cầu và thứ tự thực hiện nằm trong [PROMPT-nang-cap.md](PROMPT-
 
 ## Đợt sửa lỗi
 
-Bản **1.1.0** hoàn thành bảy việc trong [PROMPT-sua-loi.md](PROMPT-sua-loi.md).
+Đã hoàn thành bảy mục sửa lỗi cho bản **1.1.0**.
 
 | Tệp | Thay đổi |
 | --- | --- |
