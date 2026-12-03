@@ -1,4 +1,4 @@
-async function inspectPage(route, areaSelector) {
+async function inspectPage(route, areaSelector, chapterUrlPattern = '', customPicker = '') {
   const text = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
   const meta = name => document.querySelector('meta[property="' + name + '"], meta[name="' + name + '"]')?.content || '';
   const value = element => element?.getAttribute('content') || element?.getAttribute('href') || element?.textContent || '';
@@ -7,13 +7,15 @@ async function inspectPage(route, areaSelector) {
   const heading = text(root?.querySelector('h1')?.textContent);
   const chapterPattern = /^(?:chương|chapter|chap\.?|ch\.|tập|episode|quyển|volume)\s*#?\s*\d/i;
   const chapterOption = 'select[data-chapters] option, select[data-chapter-dropdown] option, select.select-reading option, select[id*=chapter i] option';
-  const cataloguePicker = () => root?.querySelector('select[data-chapter-dropdown]');
-  if (route?.chapter && cataloguePicker()?.options.length === 1) {
+  const currentUrl = new URL(location.href);
+  const fromRule = chapterUrlPattern ? new RegExp(chapterUrlPattern, 'i').exec(currentUrl.pathname) : null;
+  const knownChapter = Boolean(route?.chapter || fromRule);
+  const cataloguePicker = () => root?.querySelector(customPicker || 'select[data-chapter-dropdown]');
+  if (knownChapter && cataloguePicker()?.options.length === 1) {
     for (let attempt = 0; attempt < 12 && cataloguePicker()?.options.length === 1; attempt += 1) {
       await new Promise(resolve => setTimeout(resolve, 150));
     }
   }
-  const currentUrl = new URL(location.href);
   const optionLinks = [...(root || document).querySelectorAll(chapterOption)].slice(0, 2000)
     .map(option => {
       const target = option.getAttribute('data-url') || option.value;
@@ -50,13 +52,17 @@ async function inspectPage(route, areaSelector) {
   const markedChapter = text(value(root?.querySelector('[data-chapter-title], [itemprop=chapterName]')));
   const headingParts = heading.split(/\s+[-–—:]\s+|\s+[:：]\s*/);
   const headingChapter = headingParts.length > 1 ? headingParts.at(-1) : '';
+  const ruleLabel = fromRule?.[1] ? 'Chương ' + fromRule[1] : '';
+  const ruleSource = fromRule?.index > 0 ? currentUrl.origin + currentUrl.pathname.slice(0, fromRule.index) : '';
   const chapterLabel = text(chapter?.name) || markedChapter || optionLinks.find(option => option.current)?.label ||
-    (chapterPattern.test(heading) ? heading : '') || (route?.chapter && chapterPattern.test(headingChapter) ? headingChapter : '') || route?.chapter;
-  const reading = Boolean(chapter || chapterLabel);
+    (chapterPattern.test(heading) ? heading : '') || (knownChapter && chapterPattern.test(headingChapter) ? headingChapter : '') ||
+    route?.chapter || ruleLabel;
+  const reading = Boolean(chapter || chapterLabel || fromRule);
   const author = parsed => array(parsed).map(entry => text(typeof entry === 'string' ? entry : entry?.name)).filter(Boolean).join(', ');
   const ogType = meta('og:type').toLowerCase();
   const chapterArea = root?.querySelector(areaSelector);
   const links = [...(chapterArea || (route ? root : null))?.querySelectorAll('a[href]') || []].slice(0, 2500)
+    .filter(link => !link.closest('aside, [data-recommendations], [data-related]'))
     .map(link => {
       const label = text(link.innerText?.split(/\r?\n/)[0]) || text(link.textContent);
       return { url: url(link), label: chapterPattern.test(label) ? label : text(link.getAttribute('title')) || label };
@@ -82,7 +88,8 @@ async function inspectPage(route, areaSelector) {
     base: document.baseURI,
     canonical: url(document.querySelector('link[rel=canonical]')),
     login: password && (authPath || authHeading || !root?.querySelector('h1') && !comic),
-    source: route?.seriesUrl || (reading ? entityUrl(parent) || url(parentLink) || (comic !== chapter ? entityUrl(comic) : '') : ''),
+    source: route?.seriesUrl || (reading ?
+      entityUrl(parent) || url(parentLink) || (comic !== chapter ? entityUrl(comic) : '') || ruleSource : ''),
     chapter: chapterLabel,
     reading,
     hasChapterPicker: optionLinks.length > 0,
@@ -110,7 +117,13 @@ function getPosition() {
     });
   const page = Number(marker?.getAttribute('data-page-number')) || null;
   const trimmed = document.querySelector('[data-ke-truyen-trim]');
-  return { y: current, range, page, ...(trimmed ? { bannerTrimmed: true } : {}) };
+  const pendingImages = [...document.images].filter(image => {
+    if (image.complete || !image.getClientRects().length) return false;
+    const { top, bottom } = image.getBoundingClientRect();
+    return bottom >= 0 && top < innerHeight * 2;
+  }).length;
+  return { y: current, range, page, viewport: root.clientHeight, pendingImages, autoScrolling: Boolean(globalThis.keTruyenScroll),
+    ...(trimmed ? { bannerTrimmed: true } : {}) };
 }
 
 function setPosition(position) {

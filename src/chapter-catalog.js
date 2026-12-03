@@ -2,7 +2,7 @@ const { address, comicRoute, linkKey, seriesChapters, sortChapters } = require('
 
 const chapterAreaSelector = '[data-chapters]:not(select), [data-chapter-list], .chapter-list, #chapter-list, #chapters, #chapters-list-container, ol.chapters, ul.chapters, .reading-list';
 
-async function collectPageChapters(route, areaSelector, initialCount) {
+async function collectPageChapters(route, areaSelector, initialCount, chapterUrlPattern = '') {
   const current = new URL(location.href);
   const root = document.querySelector('main, [role=main], article') || document.body;
   const chapterLabel = /^(?:chương|chapter|chap\.?|ch\.|tập|episode|quyển|volume)\s*#?\s*\d+(?:[.,]\d+)?[a-z]?(?=$|[\s:·–—-])/i;
@@ -14,6 +14,7 @@ async function collectPageChapters(route, areaSelector, initialCount) {
   const chapterWord = /(?:^|\s)(?:chương|chapters?|tập)(?:\s|$|[.)])/i;
   const readText = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
   const areas = () => [...root.querySelectorAll(areaSelector)];
+  const chapterUrl = chapterUrlPattern ? new RegExp(chapterUrlPattern, 'i') : null;
   const cleanUrl = value => {
     if (!value) return null;
     try {
@@ -22,10 +23,11 @@ async function collectPageChapters(route, areaSelector, initialCount) {
     } catch { return null; }
   };
   const matchesSeries = url => {
-    if (!route) return true;
+    if (!route) return !chapterUrl || chapterUrl.test(url.pathname);
     const path = new URL(route.seriesUrl).pathname;
     if (!url.pathname.startsWith(path + '/')) return false;
-    return /^\/(?:chuong|chapter|chap)-\d+(?:[.,]\d+)?[a-z]?\/?$/i.test(url.pathname.slice(path.length));
+    return /^\/(?:chuong|chapter|chap)-\d+(?:[.,]\d+)?[a-z]?\/?$/i.test(url.pathname.slice(path.length)) ||
+      Boolean(chapterUrl?.test(url.pathname.slice(path.length)));
   };
   const linksIn = region => [...region.querySelectorAll('a[href]')].slice(0, 20000).flatMap(link => {
     if (link.closest('aside, [data-recommendations], [data-related]')) return [];

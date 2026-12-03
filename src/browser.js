@@ -3,6 +3,7 @@ const { address, comicRoute, linkKey, seriesChapters, shortText, sortChapters } 
 const { inspectPage, getPosition, setPosition } = require('./inspect-page');
 const { cosmeticRules, cleanChapterImage } = require('./reader-format');
 const { chapterAreaSelector, collectPageChapters } = require('./chapter-catalog');
+const { siteFor } = require('./sites');
 
 function networkProblem(error) {
   if (/INTERNET_DISCONNECTED|NETWORK_CHANGED/.test(error)) return 'offline';
@@ -47,13 +48,15 @@ function metadata(raw) {
 }
 
 class BrowserPage {
-  constructor(session, onResult = () => {}, onStart = () => {}, visible = false, timeout = 15000) {
+  constructor(session, onResult = () => {}, onStart = () => {}, visible = false, log) {
     this.view = new WebContentsView({
       webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
     this.view.setBackgroundColor('#171620');
     this.web = this.view.webContents;
     this.visible = visible;
+    this.log = log;
+    this.timeout = 15000;
     this.web.setWindowOpenHandler(() => ({ action: 'deny' }));
     this.web.on('will-attach-webview', event => event.preventDefault());
     for (const event of ['will-navigate', 'will-frame-navigate', 'will-redirect']) {
@@ -70,6 +73,7 @@ class BrowserPage {
     this.web.on('did-start-navigation', details => {
       if (!details.isMainFrame || !address(details.url)) return;
       this.requested = details.url;
+      this.finalUrl = details.url;
       this.statusCode = 0;
       this.ready = false;
       this.serial += 1;
@@ -78,7 +82,7 @@ class BrowserPage {
       this.timer = setTimeout(() => {
         this.finish({ kind: 'timeout', url: this.requested });
         this.web.stop();
-      }, timeout);
+      }, this.timeout);
     });
     this.web.on('did-navigate', (_event, url, code) => {
       this.statusCode = code;
@@ -119,10 +123,16 @@ class BrowserPage {
       return;
     }
     try {
-      const route = comicRoute(this.web.getURL());
-      const result = await this.run(inspectPage, [route, chapterAreaSelector]);
+      const url = this.web.getURL();
+      const route = comicRoute(url);
+      const rules = siteFor(url);
+      const areas = [chapterAreaSelector, ...rules.chapterAreas].join(', ');
+      const result = await this.run(inspectPage, [route, areas, rules.chapterUrlPattern, rules.chapterPicker]);
       if (!kind && !result.login && !result.reading) {
-        const catalogue = await this.run(collectPageChapters, [route, chapterAreaSelector, result.chapterCount]).catch(() => null);
+        const catalogue = await this.run(collectPageChapters, [route, areas, result.chapterCount, rules.chapterUrlPattern]).catch(error => {
+          if (!this.web.isDestroyed() && serial === this.serial) this.log?.warn('Không đọc được danh sách chương', { url: this.finalUrl, error });
+          return null;
+        });
         if (catalogue) {
           Object.assign(result, catalogue, { chapters: [...catalogue.chapters, ...result.chapters] });
         }
@@ -134,8 +144,9 @@ class BrowserPage {
       } else {
         this.finish({ kind: 'ok', ...metadata(result) });
       }
-    } catch {
+    } catch (error) {
       if (serial === this.serial && !this.ready && !this.web.isDestroyed()) {
+        this.log?.warn('Không nhận diện được trang', { url: this.finalUrl, error });
         this.finish({ kind: 'error', url: this.finalUrl });
       }
     }
@@ -151,8 +162,9 @@ class BrowserPage {
     this.onResult(settled);
   }
 
-  load(url) {
+  load(url, timeout = 15000) {
     this.resolve?.({ kind: 'cancelled' });
+    this.timeout = Math.min(15000, timeout);
     this.requested = url;
     this.ready = false;
     const response = new Promise(resolve => { this.resolve = resolve; });
@@ -175,7 +187,7 @@ class BrowserPage {
   }
 }
 
-async function fetchCover(session, url, source) {
+async function fetchCover(session, url, source, log) {
   if (!address(url)) return null;
   const request = new AbortController();
   const timeout = setTimeout(() => request.abort(), 6500);
@@ -201,14 +213,24 @@ async function fetchCover(session, url, source) {
       chunks.push(value);
     }
     return { bytes: Buffer.concat(chunks), type: response.headers.get('content-type').split(';')[0].trim() };
-  } catch {
+  } catch (error) {
+    log?.warn('Không tải được ảnh bìa', { url, error });
     return null;
   } finally {
     clearTimeout(timeout);
   }
 }
 
-async function decodeCover(web, asset) {
+function coverMime(bytes) {
+  if (!bytes) return '';
+  const head = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(12, bytes.length));
+  if (head.length >= 8 && head.toString('hex', 0, 8) === '89504e470d0a1a0a') return 'image/png';
+  if (head.toString('ascii', 0, 4) === 'RIFF' && head.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (head.toString('hex', 0, 3) === 'ffd8ff') return 'image/jpeg';
+  return '';
+}
+
+async function decodeCover(web, asset, log) {
   if (!asset) return null;
   async function thumbnail(data, type) {
     const bytes = Uint8Array.from(atob(data), character => character.charCodeAt(0));
@@ -219,7 +241,9 @@ async function decodeCover(web, asset) {
       canvas.width = Math.max(1, Math.round(image.width * scale));
       canvas.height = Math.max(1, Math.round(image.height * scale));
       canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/png').split(',')[1];
+      let encoded = canvas.toDataURL('image/webp', 0.85);
+      if (!encoded.startsWith('data:image/webp;')) encoded = canvas.toDataURL('image/png');
+      return encoded.split(',')[1];
     } finally { image.close(); }
   }
   try {
@@ -227,9 +251,10 @@ async function decodeCover(web, asset) {
       code: '(' + thumbnail.toString() + ')(...' + JSON.stringify([asset.bytes.toString('base64'), asset.type]) + ')',
     }]);
     return encoded ? Buffer.from(encoded, 'base64') : null;
-  } catch {
+  } catch (error) {
+    log?.warn('Không xử lý được ảnh bìa', { error });
     return null;
   }
 }
 
-module.exports = { BrowserPage, fetchCover, decodeCover };
+module.exports = { BrowserPage, fetchCover, decodeCover, coverMime };

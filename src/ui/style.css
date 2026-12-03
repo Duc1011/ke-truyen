@@ -158,6 +158,60 @@ h1, h2, h3, p { margin: 0; }
 .chapter-list { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; overflow: hidden; }
 .chapter-refresh { margin-left: auto; }
 .catalogue-note { margin-bottom: 10px; }
+.chapter-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.chapter-filters [aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.chapter-more { margin-top: 10px; }
+#chapter-menu { margin: 8px 0; }
+#chapter-menu button + button { margin-left: 6px; }
+.chapter-list .chapter-read { color: var(--muted); }
+.chapter-list .chapter-read .icon { display: inline; vertical-align: middle; width: 14px; height: 14px; }
+.sidebar-filter { display: grid; gap: 5px; margin: 13px 5px 0; font-size: 12px; color: var(--muted); }
+.sidebar-filter select, .shelf-sort select, .detail-settings select, .stack select {
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 7px;
+  padding: 6px 9px; min-width: 0; font: inherit;
+}
+.shelf-sort { margin-left: auto; }
+.detail-settings { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
+.detail-settings label { display: flex; align-items: center; gap: 7px; }
+.book-note { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 10px; }
+.source-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 9px; }
+.source-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px; }
+.source-list li + li { border-top: 1px solid var(--border); }
+.source-list small { display: block; color: var(--muted); overflow-wrap: anywhere; max-width: 48ch; }
+.settings-panel { margin-top: 18px; }
+.settings-panel h2:not(:first-child) { margin-top: 20px; }
+.settings-field { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.settings-field select { background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+.new-chapters { color: var(--accent); font-size: 12px; font-weight: 650; margin-top: 2px; }
+.danger { color: var(--warn); }
+#undo-toasts { position: fixed; bottom: 72px; right: 24px; z-index: 10; display: grid; gap: 8px; }
+#undo-toasts > div {
+  display: flex; align-items: center; gap: 12px; max-width: min(440px, 90vw);
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; padding: 9px 13px;
+}
+.bookmarklet { color: var(--accent); display: inline-block; margin: 5px 0; cursor: grab; }
+.bookmark-list { list-style: none; padding: 0; margin: 12px 0; }
+.bookmark-list li { padding: 7px 9px; border-bottom: 1px solid var(--border); }
+.bookmark-list label { display: flex; align-items: start; gap: 8px; }
+.bookmark-list small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+#quick-add-toast { position: fixed; left: 20px; bottom: 22px; z-index: 11; box-shadow: var(--shadow); }
+.quick-add-prompt {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 11px;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+}
+.stat-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 15px; }
+.stat-cards .panel { padding: 12px 16px; }
+.stat-cards h2 { font-size: 14px; color: var(--muted); margin-bottom: 4px; }
+.stat-cards strong { font-size: 22px; }
+.stats-panel { margin-top: 14px; max-width: none; }
+.weekly-chart { width: 100%; display: block; }
+.weekly-chart rect { fill: var(--accent); }
+.weekly-chart .empty-bar { fill: var(--border); }
+.weekly-chart text { fill: var(--muted); font-size: 11px; }
+.weekly-chart line { stroke: var(--border); }
+.stats-top { list-style: none; padding: 0; margin: 7px 0 0; }
+.stats-top li { display: flex; justify-content: space-between; gap: 15px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.stats-top span { color: var(--muted); }
 .chapter-list button { font-size: 14px; width: 100%; display: flex; gap: 9px; align-items: center; padding: 12px 14px; text-align: left; }
 .chapter-list button + button { border-top: 1px solid var(--border); }
 .chapter-list button:hover { background: var(--accent-bg); }
@@ -182,6 +236,7 @@ h1, h2, h3, p { margin: 0; }
   padding: 9px 10px; background: var(--surface); margin-top: 4px; color: var(--ink);
 }
 .stack input, .stack textarea { font-size: 14px; font-weight: 400; }
+.stack .mark-previous { display: flex; align-items: center; gap: 8px; }
 .stack textarea { resize: vertical; }
 .required, .inline-error { color: var(--warn); }
 .inline-error { margin-top: 12px; font-size: 13px; }
@@ -208,6 +263,24 @@ h1, h2, h3, p { margin: 0; }
 .preview-result p { font-size: 13px; }
 .web-surface { flex: 1; min-height: 0; background: #171620; }
 .chapter-controls { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.chapter-controls[hidden] { display: none; }
+.hide-reader-controls #reader-controls { display: none; }
+.reader-panel { padding: 9px 14px 13px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.reader-panel .section-head { justify-content: space-between; margin-bottom: 7px; }
+.reader-panel h2 { font-size: 16px; }
+.reader-pref-grid { display: grid; gap: 8px 13px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); align-items: center; }
+.reader-pref-grid label { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 13px; }
+.reader-pref-grid input[type="range"] { width: 110px; accent-color: var(--accent); }
+.reader-pref-grid select { background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 5px; }
+.keyboard-help { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+.keyboard-help dd { margin: 0; color: var(--muted); }
+.reader-notices { display: flex; background: var(--background); }
+.reader-notices > .read-notice { flex: 1; min-width: 0; }
+.reader-notices #saved-progress { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#next-chapter-notice { max-width: 65%; }
+.next-reader { gap: 10px; white-space: nowrap; }
+.next-reader .text-button:first-child, .next-reader .text-button:first-child span { min-width: 0; }
+.next-reader .text-button:first-child span { overflow: hidden; text-overflow: ellipsis; }
 .chapter-controls select { margin: 0; width: clamp(105px, 22vw, 270px); height: 36px; padding: 4px 5px; }
 .read-notice { min-height: 29px; font-size: 12px; display: flex; align-items: center; gap: 6px; padding: 3px 15px; color: var(--muted); background: var(--background); }
 .read-notice.problem { color: var(--warn); min-height: 35px; background: var(--warn-bg); }

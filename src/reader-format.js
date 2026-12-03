@@ -1,49 +1,36 @@
 const { createHash } = require('node:crypto');
+const { siteFor } = require('./sites');
 
-const truyenQQHosts = new Set(['truyenqq.com.vn', 'www.truyenqq.com.vn']);
 const blockHosts = ['doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'adservice.google.com', 's.shopee.vn'];
-const banner = {
-  width: 800,
-  height: 23634,
-  pixels: 3634,
-  prefixSize: 65536,
-  prefixHash: '661610405855fb1a8cc47dd0c1bb9e49010c110ce4e2b519808f813edc62b1b6',
-};
-
-function isTruyenQQPage(value) {
-  const url = URL.parse(value || '');
-  return Boolean(url && /^https?:$/.test(url.protocol) && truyenQQHosts.has(url.hostname));
-}
 
 function isAdRequest(details) {
   if (details.resourceType === 'mainFrame') return false;
   const host = new URL(details.url).hostname;
   if (!blockHosts.some(domain => host === domain || host.endsWith('.' + domain))) return false;
-  // TruyenQQ requires its advertising requests to complete before displaying the chapter.
-  if (isTruyenQQPage(details.initiatorOrigin) || isTruyenQQPage(details.referrer)) return false;
+  if (siteFor(details.initiatorOrigin).keepAdRequests || siteFor(details.referrer).keepAdRequests) return false;
   const web = details.webContents;
   const pageUrl = details.frame?.top?.url || (web && !web.isDestroyed() ? web.getURL() : '');
-  return !isTruyenQQPage(pageUrl);
+  return !siteFor(pageUrl).keepAdRequests;
 }
 
 function cosmeticRules(url) {
   const general = [
     'ins.adsbygoogle', '[id^="google_ads_iframe_"]', '[id^="div-gpt-ad-"]',
     ...blockHosts.map(host => 'iframe[src*="' + host + '/"]'),
+    ...siteFor(url).adSelectors,
   ];
-  if (isTruyenQQPage(url)) general.push('.productafs');
   return general.join(',\n') + '\n{ display: none !important; }';
 }
 
-function findFirstImage() {
-  const image = document.querySelector('main.chapter .reading-content .inner > img');
+function findFirstImage(selector) {
+  const image = document.querySelector(selector);
   if (!image) return '';
   const source = image.dataset.src || image.currentSrc || image.src;
   return source ? new URL(source, location.href).href : '';
 }
 
 async function trimLeadingBanner(imageUrl, format) {
-  const image = document.querySelector('main.chapter .reading-content .inner > img');
+  const image = document.querySelector(format.selector);
   if (!image || image.hasAttribute('data-ke-truyen-trim') || image.src !== imageUrl) return false;
   if (!image.naturalWidth) {
     await Promise.race([image.decode().catch(() => {}), new Promise(resolve => setTimeout(resolve, 900))]);
@@ -63,7 +50,7 @@ async function trimLeadingBanner(imageUrl, format) {
   return true;
 }
 
-async function hasBannerPrefix(imageUrl, referrer) {
+async function hasBannerPrefix(imageUrl, referrer, banner) {
   let stream;
   try {
     const response = await fetch(imageUrl, {
@@ -90,14 +77,18 @@ async function hasBannerPrefix(imageUrl, referrer) {
 }
 
 async function cleanChapterImage(page, url, serial) {
+  const rules = siteFor(url);
+  const banner = rules.banner;
+  if (!banner) return;
   const site = new URL(url);
-  if (!isTruyenQQPage(url) || !/\/chapter-\d+(?:[.,]\d+)?[a-z]?\/?$/i.test(site.pathname)) return;
-  const imageUrl = await page.run(findFirstImage);
+  if (!new RegExp(rules.chapterUrlPattern, 'i').test(site.pathname)) return;
+  const imageUrl = await page.run(findFirstImage, [banner.selector]);
   if (!imageUrl) return;
   const { protocol, hostname, pathname } = new URL(imageUrl);
-  if (protocol !== 'https:' || !/^s\d+\.cc3t\.net$/i.test(hostname) || !/^\/chapters\/.*-0\.jpg$/i.test(pathname)) return;
+  if (protocol !== 'https:' || !new RegExp(banner.hostPattern, 'i').test(hostname) ||
+      !new RegExp(banner.pathPattern, 'i').test(pathname)) return;
   // The first JPEG can contain both the banner and story. Check the banner bytes before cropping.
-  if (await hasBannerPrefix(imageUrl, url) && serial === page.serial && !page.web.isDestroyed()) {
+  if (await hasBannerPrefix(imageUrl, url, banner) && serial === page.serial && !page.web.isDestroyed()) {
     await page.run(trimLeadingBanner, [imageUrl, banner]);
   }
 }

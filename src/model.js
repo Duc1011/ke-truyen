@@ -40,6 +40,22 @@ function chapterKey(label) {
   return `${kind}:${Number(number.replace(',', '.'))}${suffix}`;
 }
 
+function chaptersBefore(chapters, progress) {
+  const currentUrl = linkKey(progress?.url);
+  if (!currentUrl) return [];
+  const numbered = chapters.map(chapter => ({ chapter, key: chapterKey(chapter.label), url: linkKey(chapter.url) }));
+  const key = chapterKey(progress.label) || numbered.find(entry => entry.url === currentUrl)?.key;
+  if (!key || numbered.some(entry => !entry.key)) return [];
+  const current = numbered.find(entry => entry.url === currentUrl);
+  if (current && current.key !== key) return [];
+  const [kind, value] = key.split(':');
+  const number = Number.parseFloat(value);
+  return numbered.filter(entry => {
+    const [entryKind, entryNumber] = entry.key.split(':');
+    return entry.url !== currentUrl && entryKind === kind && Number.parseFloat(entryNumber) < number;
+  }).map(entry => entry.chapter);
+}
+
 function chapterMatch(progress, choices) {
   if (!progress) return null;
   const exactUrl = choices.find(chapter => linkKey(chapter.url) === linkKey(progress.url) && progress.url);
@@ -104,4 +120,4 @@ function isDifferentComic(source, target) {
     new URL(from.seriesUrl).origin === new URL(to.seriesUrl).origin);
 }
 
-module.exports = { DEMO_URL, address, linkKey, shortText, chapterMatch, chaptersOf, sortChapters, comicRoute, seriesChapters, isDifferentComic };
+module.exports = { DEMO_URL, address, linkKey, shortText, chaptersBefore, chapterMatch, chaptersOf, sortChapters, comicRoute, seriesChapters, isDifferentComic };
