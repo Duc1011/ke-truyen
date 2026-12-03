@@ -1,0 +1,69 @@
+const DEMO_URL = 'ke-truyen-mau://thu-vien/den-qua-pho';
+
+function address(value, base) {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  try {
+    const url = new URL(value, base);
+    if (url.username || url.password) return '';
+    if (['https:', 'http:'].includes(url.protocol)) return url.href;
+    if (url.protocol === 'ke-truyen-mau:' && url.host === 'thu-vien') return url.href;
+  } catch { /* Invalid URL. */ }
+  return '';
+}
+
+function linkKey(value) {
+  const valid = address(value);
+  if (!valid) return '';
+  const url = new URL(valid);
+  if (!url.hash.startsWith('#/') && !url.hash.startsWith('#!')) url.hash = '';
+  const ignored = ['fbclid', 'gclid'];
+  for (const key of [...url.searchParams.keys()]) {
+    if (key.startsWith('utm_') || ignored.includes(key)) url.searchParams.delete(key);
+  }
+  url.searchParams.sort();
+  if (url.pathname.length > 1 && !url.pathname.match(/\/\/$/)) url.pathname = url.pathname.replace(/\/$/, '');
+  return url.href;
+}
+
+function shortText(value, max = 220) {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+}
+
+function chapterKey(label) {
+  const normalized = String(label || '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  const match = normalized.match(/^(chuong|chapter|chap|ch\.?|tap|episode|ep\.?|quyen|volume|vol\.?|#)?\s*(\d+(?:[.,]\d+)?)([a-z]?)\b/);
+  if (!match) return '';
+  const [, prefix, number, suffix] = match;
+  let kind = 'chapter';
+  if (/^(tap|episode|ep)/.test(prefix)) kind = 'episode';
+  if (/^(quyen|vol)/.test(prefix)) kind = 'volume';
+  return `${kind}:${Number(number.replace(',', '.'))}${suffix}`;
+}
+
+function chapterMatch(progress, choices) {
+  if (!progress) return null;
+  const exactUrl = choices.find(chapter => linkKey(chapter.url) === linkKey(progress.url) && progress.url);
+  if (exactUrl) return exactUrl;
+  const key = chapterKey(progress.label);
+  if (!key) return null;
+  const matches = choices.filter(chapter => chapterKey(chapter.label) === key);
+  if (matches.length !== 1) return null;
+  const subtitle = label => label.replace(/^[^\d]*\d+(?:[.,]\d+)?[a-z]?\b/i, '')
+    .replace(/^[\s:·.–—-]+/, '').trim().toLocaleLowerCase('vi');
+  const before = subtitle(progress.label);
+  const after = subtitle(matches[0].label);
+  if (before && choices.some(chapter => chapterKey(chapter.label) !== key && subtitle(chapter.label) === before)) return null;
+  return before && after && before !== after ? null : matches[0];
+}
+
+function chaptersOf(items) {
+  const chapters = new Map();
+  for (const entry of Array.isArray(items) ? items.slice(0, 2000) : []) {
+    const url = address(entry?.url);
+    const label = shortText(entry?.label);
+    if (url && label && !chapters.has(linkKey(url))) chapters.set(linkKey(url), { url, label });
+  }
+  return [...chapters.values()];
+}
+
+module.exports = { DEMO_URL, address, linkKey, shortText, chapterMatch, chaptersOf };

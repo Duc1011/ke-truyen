@@ -1,0 +1,211 @@
+const { WebContentsView } = require('electron');
+const { address, chaptersOf, linkKey, shortText } = require('./model');
+const { inspectPage, getPosition, setPosition } = require('./inspect-page');
+
+function networkProblem(error) {
+  if (/INTERNET_DISCONNECTED|NETWORK_CHANGED/.test(error)) return 'offline';
+  if (/TIMED_OUT/.test(error)) return 'timeout';
+  if (/CONNECTION_REFUSED|NAME_NOT_RESOLVED|ADDRESS_UNREACHABLE|PROXY_CONNECTION_FAILED/.test(error)) return 'unavailable';
+  if (/INVALID_AUTH_CREDENTIALS|MISSING_AUTH_CREDENTIALS/.test(error)) return 'login';
+  return 'error';
+}
+
+function httpProblem(code) {
+  if (code === 404 || code === 410) return 'gone';
+  if (code === 401 || code === 407) return 'login';
+  if (code === 403 || code === 429) return 'blocked';
+  return code >= 400 ? 'unavailable' : '';
+}
+
+function metadata(raw) {
+  const url = address(raw.url);
+  const base = address(raw.base) || url;
+  const canon = address(raw.canonical, base);
+  const source = address(raw.source, base);
+  const sameHost = canon && new URL(canon).host === new URL(url).host;
+  const chapter = shortText(raw.chapter);
+  const chapters = chaptersOf((raw.chapters || []).map(entry => ({ label: entry.label, url: address(entry.url, base) })));
+  if (chapter && !chapters.some(entry => linkKey(entry.url) === linkKey(url))) chapters.push({ label: chapter, url });
+  return {
+    url, chapter, chapters,
+    reading: raw.reading,
+    sourceUrl: raw.reading ? source || url : sameHost ? canon : url,
+    title: shortText(raw.title), author: shortText(raw.author),
+    description: shortText(raw.description, 4000), coverUrl: address(raw.coverUrl, base),
+  };
+}
+
+class BrowserPage {
+  constructor(session, onResult = () => {}, onStart = () => {}) {
+    this.view = new WebContentsView({
+      webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    this.view.setBackgroundColor('#171620');
+    this.web = this.view.webContents;
+    this.web.setWindowOpenHandler(() => ({ action: 'deny' }));
+    this.web.on('will-attach-webview', event => event.preventDefault());
+    for (const event of ['will-navigate', 'will-frame-navigate', 'will-redirect']) {
+      this.web.on(event, details => { if (!address(details.url)) details.preventDefault(); });
+    }
+    this.web.on('will-prevent-unload', event => event.preventDefault());
+    this.web.on('login', event => {
+      event.preventDefault();
+      this.finish({ kind: 'login', url: this.requested, reachable: false });
+    });
+    this.onResult = onResult;
+    this.onStart = onStart;
+    this.serial = 0;
+    this.web.on('did-start-navigation', details => {
+      if (!details.isMainFrame || !address(details.url)) return;
+      this.requested = details.url;
+      this.statusCode = 0;
+      this.ready = false;
+      this.serial += 1;
+      this.onStart();
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => {
+        this.finish({ kind: 'timeout', url: this.requested });
+        this.web.stop();
+      }, 15000);
+    });
+    this.web.on('did-navigate', (_event, url, code) => {
+      this.statusCode = code;
+      this.finalUrl = url;
+    });
+    this.web.on('did-finish-load', () => void this.loaded());
+    this.web.on('did-navigate-in-page', (_event, url, isMain) => {
+      if (isMain && address(url) && this.ready === false) {
+        this.finalUrl = url;
+        void this.loaded();
+      }
+    });
+    this.web.on('did-fail-load', (_event, code, reason, url, main) => {
+      if (main && code !== -3 && !this.ready) this.finish({ kind: networkProblem(reason), url });
+    });
+    this.web.on('render-process-gone', () => {
+      this.ready = false;
+      this.finish({ kind: 'error', url: this.requested });
+    });
+  }
+
+  run(fn, args = []) {
+    return this.web.executeJavaScriptInIsolatedWorld(1001, [{
+      code: '(' + fn.toString() + ')(...' + JSON.stringify(args) + ')',
+    }]);
+  }
+
+  async loaded() {
+    if (this.ready || this.web.isDestroyed() || !address(this.web.getURL())) return;
+    const serial = this.serial;
+    const kind = httpProblem(this.statusCode);
+    if (kind && kind !== 'blocked') {
+      this.finish({ kind, url: this.finalUrl, reachable: true });
+      return;
+    }
+    try {
+      const result = await this.run(inspectPage);
+      if (serial !== this.serial || this.ready || this.web.isDestroyed()) return;
+      if (result.login || kind) {
+        this.finish({ kind: result.login ? 'login' : kind, url: result.url, reachable: true });
+      } else {
+        this.finish({ kind: 'ok', ...metadata(result) });
+      }
+    } catch {
+      if (serial === this.serial && !this.ready && !this.web.isDestroyed()) {
+        this.finish({ kind: 'error', url: this.finalUrl });
+      }
+    }
+  }
+
+  finish(result) {
+    if (this.ready) return;
+    this.ready = true;
+    clearTimeout(this.timer);
+    const settled = { ...result, requested: this.requested, serial: this.serial };
+    this.resolve?.(settled);
+    this.resolve = null;
+    this.onResult(settled);
+  }
+
+  load(url) {
+    this.resolve?.({ kind: 'cancelled' });
+    this.requested = url;
+    this.ready = false;
+    const response = new Promise(resolve => { this.resolve = resolve; });
+    this.web.loadURL(url, { extraHeaders: 'Cache-Control: no-cache\n' }).catch(error => {
+      if (!this.ready && this.requested === url && !this.web.isDestroyed()) {
+        this.finish({ kind: networkProblem(error.message), url });
+      }
+    });
+    return response;
+  }
+
+  position() { return this.run(getPosition); }
+  restore(position) { return this.run(setPosition, [position]); }
+
+  close() {
+    clearTimeout(this.timer);
+    this.resolve?.({ kind: 'cancelled' });
+    this.resolve = null;
+    if (!this.web.isDestroyed()) this.web.close();
+  }
+}
+
+async function fetchCover(session, url, source) {
+  if (!address(url)) return null;
+  const request = new AbortController();
+  const timeout = setTimeout(() => request.abort(), 6500);
+  try {
+    const response = await session.fetch(url, {
+      signal: request.signal,
+      headers: source && new URL(url).origin === new URL(source).origin && /^https?:/.test(source) ? { Referer: source } : {},
+    });
+    const limit = 7_000_000;
+    if (!response.ok || !/^image\/(?:png|jpeg|jpg|webp|avif|gif|bmp)(?:[;\s]|$)/i.test(response.headers.get('content-type') || '') ||
+      Number(response.headers.get('content-length')) > limit || !response.body) return null;
+    const reader = response.body.getReader();
+    const chunks = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > limit) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+    return { bytes: Buffer.concat(chunks), type: response.headers.get('content-type').split(';')[0].trim() };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function decodeCover(web, asset) {
+  if (!asset) return null;
+  async function thumbnail(data, type) {
+    const bytes = Uint8Array.from(atob(data), character => character.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type }));
+    try {
+      const scale = Math.min(1, 460 / image.width, 690 / image.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/png').split(',')[1];
+    } finally { image.close(); }
+  }
+  try {
+    const encoded = await web.executeJavaScriptInIsolatedWorld(1001, [{
+      code: '(' + thumbnail.toString() + ')(...' + JSON.stringify([asset.bytes.toString('base64'), asset.type]) + ')',
+    }]);
+    return encoded ? Buffer.from(encoded, 'base64') : null;
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { BrowserPage, fetchCover, decodeCover };

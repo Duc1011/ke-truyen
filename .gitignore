@@ -1,0 +1,4 @@
+node_modules/
+.tool-cache/
+release/
+test-results/
