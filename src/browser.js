@@ -1,6 +1,8 @@
 const { WebContentsView } = require('electron');
-const { address, chaptersOf, linkKey, shortText } = require('./model');
+const { address, comicRoute, linkKey, seriesChapters, shortText, sortChapters } = require('./model');
 const { inspectPage, getPosition, setPosition } = require('./inspect-page');
+const { cosmeticRules, cleanChapterImage } = require('./reader-format');
+const { chapterAreaSelector, collectPageChapters } = require('./chapter-catalog');
 
 function networkProblem(error) {
   if (/INTERNET_DISCONNECTED|NETWORK_CHANGED/.test(error)) return 'offline';
@@ -24,24 +26,34 @@ function metadata(raw) {
   const source = address(raw.source, base);
   const sameHost = canon && new URL(canon).host === new URL(url).host;
   const chapter = shortText(raw.chapter);
-  const chapters = chaptersOf((raw.chapters || []).map(entry => ({ label: entry.label, url: address(entry.url, base) })));
+  const route = comicRoute(url);
+  const firstLink = address(raw.firstChapter, base);
+  const firstRoute = comicRoute(firstLink);
+  const chapters = seriesChapters(url, (raw.chapters || []).map(entry => ({ label: entry.label, url: address(entry.url, base) })));
   if (chapter && !chapters.some(entry => linkKey(entry.url) === linkKey(url))) chapters.push({ label: chapter, url });
   return {
-    url, chapter, chapters,
+    url, chapter, chapters: sortChapters(chapters),
     reading: raw.reading,
-    sourceUrl: raw.reading ? source || url : sameHost ? canon : url,
+    hasChapterPicker: raw.hasChapterPicker,
+    chapterCount: raw.chapterCount,
+    nextPage: raw.nextPage,
+    catalogueIncomplete: raw.catalogueIncomplete,
+    firstChapter: route && firstRoute?.seriesUrl === route.seriesUrl && firstRoute.chapter ? firstLink :
+      chapters.some(entry => linkKey(entry.url) === linkKey(firstLink)) ? firstLink : '',
+    sourceUrl: route?.seriesUrl || (raw.reading ? source || url : sameHost ? canon : url),
     title: shortText(raw.title), author: shortText(raw.author),
     description: shortText(raw.description, 4000), coverUrl: address(raw.coverUrl, base),
   };
 }
 
 class BrowserPage {
-  constructor(session, onResult = () => {}, onStart = () => {}) {
+  constructor(session, onResult = () => {}, onStart = () => {}, visible = false, timeout = 15000) {
     this.view = new WebContentsView({
       webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
     this.view.setBackgroundColor('#171620');
     this.web = this.view.webContents;
+    this.visible = visible;
     this.web.setWindowOpenHandler(() => ({ action: 'deny' }));
     this.web.on('will-attach-webview', event => event.preventDefault());
     for (const event of ['will-navigate', 'will-frame-navigate', 'will-redirect']) {
@@ -66,11 +78,15 @@ class BrowserPage {
       this.timer = setTimeout(() => {
         this.finish({ kind: 'timeout', url: this.requested });
         this.web.stop();
-      }, 15000);
+      }, timeout);
     });
     this.web.on('did-navigate', (_event, url, code) => {
       this.statusCode = code;
       this.finalUrl = url;
+    });
+    if (visible) this.web.on('dom-ready', () => {
+      const url = address(this.web.getURL());
+      if (url) void this.web.insertCSS(cosmeticRules(url), { cssOrigin: 'user' }).catch(() => {});
     });
     this.web.on('did-finish-load', () => void this.loaded());
     this.web.on('did-navigate-in-page', (_event, url, isMain) => {
@@ -103,7 +119,15 @@ class BrowserPage {
       return;
     }
     try {
-      const result = await this.run(inspectPage);
+      const route = comicRoute(this.web.getURL());
+      const result = await this.run(inspectPage, [route, chapterAreaSelector]);
+      if (!kind && !result.login && !result.reading) {
+        const catalogue = await this.run(collectPageChapters, [route, chapterAreaSelector, result.chapterCount]).catch(() => null);
+        if (catalogue) {
+          Object.assign(result, catalogue, { chapters: [...catalogue.chapters, ...result.chapters] });
+        }
+      }
+      if (this.visible && result.reading) await cleanChapterImage(this, result.url, serial).catch(() => {});
       if (serial !== this.serial || this.ready || this.web.isDestroyed()) return;
       if (result.login || kind) {
         this.finish({ kind: result.login ? 'login' : kind, url: result.url, reachable: true });

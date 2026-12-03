@@ -130,6 +130,14 @@ function chapterList(book) {
     (chapter.url === book.progress?.url ? '<small>Đọc gần nhất</small>' : '') + icon('chevron') + '</button>').join('') + '</div>';
 }
 
+function chapterCount(chapters, total) {
+  return (total > chapters.length ? chapters.length + '/' + total : chapters.length) + ' chương';
+}
+
+function incompleteCatalogue(incomplete) {
+  return incomplete ? '<p class="muted catalogue-note">Nguồn còn chương chưa tải.</p>' : '';
+}
+
 function detailsScreen() {
   const book = state.book;
   return '<div class="shell">' + sidebar() + '<main class="main-scroll"><div class="main-inner details-page">' +
@@ -142,8 +150,10 @@ function detailsScreen() {
     '<div class="row actions">' + button('read', 'Đọc tiếp', 'right', 'button primary') +
     button('replace', 'Đổi link', 'link', 'button secondary') + button('edit', 'Sửa thông tin', 'edit', 'button secondary') + '</div>' +
     '</div></div>' + statusBox(book.problem, true) +
-    '<section class="detail-section"><div class="section-head"><h2>Danh sách chương</h2><span>' + book.chapters.length +
-    ' chương</span></div>' + chapterList(book) + '</section><div class="source-line"><div><strong>Link nguồn</strong><p>' +
+    '<section class="detail-section"><div class="section-head"><h2>Danh sách chương</h2><span>' +
+    chapterCount(book.chapters, book.catalogue?.total) + '</span>' +
+    button('refresh-chapters', 'Làm mới danh sách', 'reload', 'text-button chapter-refresh') + '</div>' +
+    incompleteCatalogue(book.catalogue?.incomplete) + chapterList(book) + '</section><div class="source-line"><div><strong>Link nguồn</strong><p>' +
     escape(book.sourceUrl) + '</p></div>' + button('check', 'Kiểm tra link', 'reload', 'text-button') + '</div></div></main></div>';
 }
 
@@ -181,7 +191,7 @@ function dialogScreen() {
 
 function previewBody() {
   const data = state.preview;
-  if (!data) return '<p class="muted loading"><span class="spinner"></span>Đang kiểm tra dữ liệu trang…</p>';
+  if (!data) return '<p class="muted loading"><span class="spinner"></span>Đang tải thông tin và danh sách chương…</p>';
   let problem = '';
   if (data.kind !== 'ok') {
     const title = data.kind === 'gone' ? 'Trang trả về 404 hoặc 410' : messages[data.kind];
@@ -190,12 +200,14 @@ function previewBody() {
   if (!data.editable) return problem + button('retry-preview', 'Thử lại', 'reload', 'button secondary');
   if (state.replace) {
     return problem + '<div class="preview-result"><p class="muted">Tên trên nguồn mới</p><h2>' + escape(data.title || 'Chưa nhận diện được tên truyện') +
-      '</h2><p>' + escape(domain(data.sourceUrl)) + '</p><p>' + data.chapters.length + ' chương tìm thấy</p></div>' +
+      '</h2><p>' + escape(domain(data.sourceUrl)) + '</p><p>' + chapterCount(data.chapters, data.chapterCount) + '</p></div>' +
+      incompleteCatalogue(data.catalogueIncomplete) +
       '<p class="muted">Thông tin và tiến độ của <strong>' + escape(state.book.title) + '</strong> sẽ được giữ.' +
       (state.book.progress ? ' Chương đã lưu là <strong>' + escape(state.book.progress.label) + '</strong>.' : '') +
       '</p><form data-form="save-preview"><button type="submit" class="button primary">' + icon('check') + 'Xác nhận đổi link</button></form>';
   }
-  return problem + (!data.title ? '<p class="muted">Hãy nhập tên truyện để lưu trang này.</p>' : '') +
+  return problem + incompleteCatalogue(data.catalogueIncomplete) +
+    (!data.title ? '<p class="muted">Hãy nhập tên truyện để lưu trang này.</p>' : '') +
     '<form class="stack" data-form="save-preview"><img id="preview-cover" class="preview-cover" alt="Ảnh bìa tìm thấy" ' +
       (state.previewCover ? 'src="' + escape(state.previewCover) + '"' : 'hidden') + '>' +
     fields(data, true) + '<button type="submit" class="button primary">' + icon('check') + 'Lưu truyện</button></form>';
@@ -395,6 +407,24 @@ async function checkBook(book) {
   note(checked.problem ? messages[checked.problem.kind] : 'Link đang hoạt động.');
 }
 
+async function refreshBookChapters(book, control) {
+  const label = control.querySelector('span');
+  control.disabled = true;
+  label.textContent = 'Đang tải chương…';
+  try {
+    const updated = await call('refreshChapters', book.id);
+    updateBook(updated);
+    if (state.screen === 'details' && state.book.id === book.id) render();
+    note(updated.catalogue?.incomplete ? 'Đã lưu các chương tìm được. Nguồn còn chương chưa tải.' :
+      'Đã cập nhật ' + chapterCount(updated.chapters) + '.');
+  } finally {
+    if (control.isConnected) {
+      control.disabled = false;
+      label.textContent = 'Làm mới danh sách';
+    }
+  }
+}
+
 async function action(target) {
   const id = Number(target.dataset.id);
   const book = state.books.find(item => item.id === id) || state.book;
@@ -425,6 +455,7 @@ async function action(target) {
       state.screen = 'edit';
       return render();
     case 'check': case 'card-check': return checkBook(book);
+    case 'refresh-chapters': return refreshBookChapters(book, target);
     case 'chapter': {
       const chapter = book.chapters[Number(target.dataset.index)];
       return openReader(book, chapter.url, state.screen === 'choose' ? chapter.label : undefined);
@@ -555,6 +586,11 @@ api.subscribe((type, payload) => {
     state.chapter = payload.chapter;
     state.mark = false;
     document.querySelector('#reader-controls').innerHTML = readerToolbar() + readerStatus() + '<div id="mark-controls"></div>';
+    refreshBounds();
+  }
+  if (type === 'chapter-list' && state.screen === 'reader' && state.book.id === payload.id) {
+    updateBook(payload);
+    document.querySelector('#reader-controls .reader-top').outerHTML = readerToolbar();
     refreshBounds();
   }
   if (type === 'position' && state.screen === 'reader' && payload.page) {

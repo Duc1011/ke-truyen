@@ -58,7 +58,7 @@ function chapterMatch(progress, choices) {
 
 function chaptersOf(items) {
   const chapters = new Map();
-  for (const entry of Array.isArray(items) ? items.slice(0, 2000) : []) {
+  for (const entry of Array.isArray(items) ? items : []) {
     const url = address(entry?.url);
     const label = shortText(entry?.label);
     if (url && label && !chapters.has(linkKey(url))) chapters.set(linkKey(url), { url, label });
@@ -66,4 +66,42 @@ function chaptersOf(items) {
   return [...chapters.values()];
 }
 
-module.exports = { DEMO_URL, address, linkKey, shortText, chapterMatch, chaptersOf };
+function sortChapters(items) {
+  const ordered = items.map(chapter => {
+    const [kind, key = ''] = chapterKey(chapter.label).split(':');
+    return { chapter, kind, number: Number.parseFloat(key), suffix: key.replace(/^[\d.]+/, '') };
+  });
+  const kind = ordered[0]?.kind;
+  if (!kind || !ordered.every(item => item.kind === kind)) return items;
+  return ordered.sort((a, b) => a.number - b.number || a.suffix.localeCompare(b.suffix, 'vi'))
+    .map(item => item.chapter);
+}
+
+function comicRoute(value) {
+  const valid = address(value);
+  if (!valid) return null;
+  const url = new URL(valid);
+  const match = url.pathname.match(/^(\/truyen-tranh\/[^/]+)(?:\/(?:chuong|chapter|chap)-(\d+(?:[.,]\d+)?[a-z]?))?\/?$/i);
+  if (!match) return null;
+  const [, path, number] = match;
+  return { seriesUrl: url.origin + path, chapter: number ? 'Chương ' + number : '' };
+}
+
+function seriesChapters(source, items) {
+  const chapters = chaptersOf(items);
+  const series = comicRoute(source);
+  if (!series) return chapters;
+  return chapters.filter(chapter => {
+    const route = comicRoute(chapter.url);
+    return route?.chapter && route.seriesUrl === series.seriesUrl;
+  });
+}
+
+function isDifferentComic(source, target) {
+  const from = comicRoute(source);
+  const to = comicRoute(target);
+  return Boolean(from && to && from.seriesUrl !== to.seriesUrl &&
+    new URL(from.seriesUrl).origin === new URL(to.seriesUrl).origin);
+}
+
+module.exports = { DEMO_URL, address, linkKey, shortText, chapterMatch, chaptersOf, sortChapters, comicRoute, seriesChapters, isDifferentComic };

@@ -3,8 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Library } = require('./library');
 const { BrowserPage, fetchCover, decodeCover } = require('./browser');
-const { DEMO_URL, address, chaptersOf, linkKey, shortText } = require('./model');
+const { DEMO_URL, address, chaptersOf, linkKey, seriesChapters, shortText, sortChapters } = require('./model');
 const { demoPage } = require('./demo');
+const { isAdRequest } = require('./reader-format');
+const { completeCatalogue } = require('./chapter-catalog');
 
 const testing = process.env.KE_TRUYEN_TEST === '1' && !app.isPackaged;
 const testNetwork = testing ? require('../test/network') : null;
@@ -50,7 +52,7 @@ function detach() {
 }
 
 function showBrowser(state, onResult, onStart) {
-  state.page = new BrowserPage(webSession, onResult, onStart);
+  state.page = new BrowserPage(webSession, onResult, onStart, true);
   active = state;
   window.contentView.addChildView(state.page.view);
   sizeBrowser();
@@ -60,13 +62,36 @@ function sameUrl(left, right) {
   return Boolean(left && right && linkKey(left) === linkKey(right));
 }
 
-async function lookup(url) {
-  const browser = new BrowserPage(webSession);
+function sameSite(left, right) {
+  const a = new URL(left);
+  const b = new URL(right);
+  return a.protocol === b.protocol && a.host === b.host;
+}
+
+async function lookup(url, timeout = 15000) {
+  const browser = new BrowserPage(webSession, undefined, undefined, false, Math.min(15000, timeout));
   try {
     if (testNetwork) await testNetwork.prepare(browser.web);
     return await browser.load(url);
   }
   finally { browser.close(); }
+}
+
+async function gatherChapterList(series, reader, isCurrent = () => true) {
+  const catalogue = await completeCatalogue(series, lookup, isCurrent);
+  if (catalogue.kind !== 'ok') return catalogue;
+  const usable = chapter => chapter?.kind === 'ok' && chapter.hasChapterPicker && chapter.chapters.length > 1 &&
+    sameUrl(chapter.sourceUrl, catalogue.sourceUrl);
+  let chapters = seriesChapters(catalogue.sourceUrl,
+    [...catalogue.chapters, ...(usable(reader) ? reader.chapters : [])]);
+  const first = catalogue.firstChapter || chapters[0]?.url;
+  if (isCurrent() && first && !usable(reader) && (catalogue.chapterCount > chapters.length ||
+      (catalogue.firstChapter && !catalogue.chapterCount && chapters.length < 3))) {
+    const chapter = await lookup(first, 8000);
+    if (usable(chapter)) chapters = seriesChapters(catalogue.sourceUrl, [...chapters, ...chapter.chapters]);
+  }
+  return { ...catalogue, chapters: sortChapters(chapters),
+    catalogueIncomplete: catalogue.chapterCount ? catalogue.chapterCount > chapters.length : catalogue.catalogueIncomplete };
 }
 
 async function cacheCover(url, referrer) {
@@ -102,7 +127,7 @@ async function leaveBrowser() {
 
 function readResult(state, result) {
   if (active !== state) return;
-  const book = library.get(state.id);
+  let book = library.get(state.id);
   const known = book.chapters.find(item => sameUrl(item.url, result.url) || sameUrl(item.url, result.requested));
   const expected = sameUrl(result.requested, state.target) || sameUrl(book.sourceUrl, result.requested) ||
     sameUrl(book.progress?.url, result.requested) || Boolean(known);
@@ -117,7 +142,25 @@ function readResult(state, result) {
   if (expected) library.setProblem(state.id, null, result.requested);
   state.problem = null;
   state.currentUrl = result.url;
-  let label = known?.label || (sameUrl(result.sourceUrl, book.sourceUrl) ? result.chapter : '');
+  if (expected && sameSite(book.sourceUrl, result.sourceUrl)) {
+    if (!result.reading && sameUrl(book.sourceUrl, result.requested)) {
+      if (result.chapters.length) book = library.mergeChapterList(book.id, book.sourceUrl, result.chapters, result.sourceUrl, result) || book;
+      if (result.nextPage) void refreshChapterList(book, () => active === state, result).then(refreshed => {
+        if (refreshed && active === state) send('chapter-list', refreshed);
+      }).catch(() => {});
+    } else if (result.reading) {
+      const matchesSavedSource = sameUrl(book.sourceUrl, result.sourceUrl) ||
+        sameUrl(book.sourceUrl, result.requested) || library.find([result.sourceUrl])?.id === book.id;
+      if (matchesSavedSource && result.hasChapterPicker && result.chapters.length > 1) {
+        const chapters = result.chapters.filter(chapter => sameSite(result.sourceUrl, chapter.url));
+        book = library.mergeChapterList(book.id, book.sourceUrl, chapters, result.sourceUrl) || book;
+      } else if (matchesSavedSource && (book.chapters.length <= 1 || book.catalogue?.incomplete) && !sameUrl(result.sourceUrl, result.url)) {
+        void completeChapterList(state, book, result).catch(() => {});
+      }
+    }
+  }
+  let label = book.chapters.find(item => sameUrl(item.url, result.url) || sameUrl(item.url, result.requested))?.label ||
+    (sameUrl(result.sourceUrl, book.sourceUrl) ? result.chapter : '');
   if (sameUrl(book.progress?.url, result.url)) label = book.progress.label;
   if (state.assigned && sameUrl(state.target, result.requested) &&
       (sameUrl(state.target, result.url) || result.reading)) label = state.assigned;
@@ -130,6 +173,27 @@ function readResult(state, result) {
     if (state.restoring) void restoreReader(state, saved, result.serial);
   }
   send('reader', { url: result.url, problem: null, book: library.get(state.id), chapter: label, loading: false });
+}
+
+async function completeChapterList(state, book, chapter) {
+  const series = await lookup(chapter.sourceUrl);
+  if (series.kind !== 'ok' || series.reading || !sameUrl(series.sourceUrl, chapter.sourceUrl) || active !== state) return;
+  const catalogue = await gatherChapterList(series, chapter, () => active === state);
+  if (!catalogue.chapters.some(item => sameUrl(item.url, chapter.url))) return;
+  const entries = catalogue.chapters.filter(item => sameSite(series.sourceUrl, item.url));
+  const refreshed = library.mergeChapterList(book.id, book.sourceUrl, entries, series.sourceUrl, catalogue);
+  if (refreshed && active === state) send('chapter-list', refreshed);
+}
+
+async function refreshChapterList(book, isCurrent = () => true, initial) {
+  const first = initial || await lookup(book.sourceUrl);
+  if (first.kind !== 'ok' || !isCurrent()) return null;
+  const series = first.reading && !sameUrl(first.sourceUrl, first.url) && sameSite(first.sourceUrl, first.url) ?
+    await lookup(first.sourceUrl) : first;
+  if (series.kind !== 'ok' || !sameSite(book.sourceUrl, series.sourceUrl) || !isCurrent()) return null;
+  const catalogue = await gatherChapterList(series, first.reading ? first : null, isCurrent);
+  if (!catalogue.chapters.length || !isCurrent()) return null;
+  return library.mergeChapterList(book.id, book.sourceUrl, catalogue.chapters, catalogue.sourceUrl, catalogue);
 }
 
 async function restoreReader(state, saved, serial) {
@@ -156,14 +220,25 @@ async function previewResult(state, result) {
     return;
   }
   let draft = { ...result, input };
+  const isCurrent = () => active === state && state.page.serial === result.serial;
   if (result.reading && !sameUrl(result.sourceUrl, result.url)) {
     const series = await lookup(result.sourceUrl);
-    if (active !== state || state.page.serial !== result.serial) return;
-    draft = series.kind === 'ok' && !series.reading ? {
-      ...draft, sourceUrl: series.sourceUrl, title: series.title || result.title, author: series.author || result.author,
-      description: series.description || result.description, coverUrl: series.coverUrl || result.coverUrl,
-      chapters: chaptersOf([...series.chapters, ...result.chapters]),
-    } : { ...draft, sourceUrl: result.url };
+    if (!isCurrent()) return;
+    if (series.kind === 'ok' && !series.reading) {
+      const catalogue = await gatherChapterList(series, result, isCurrent);
+      if (!isCurrent()) return;
+      draft = {
+        ...draft, sourceUrl: series.sourceUrl, title: series.title || result.title, author: series.author || result.author,
+        description: series.description || result.description, coverUrl: series.coverUrl || result.coverUrl,
+        chapters: sortChapters(chaptersOf([...catalogue.chapters, ...result.chapters])),
+        chapterCount: catalogue.chapterCount, catalogueIncomplete: catalogue.catalogueIncomplete,
+      };
+    } else {
+      draft.sourceUrl = result.url;
+    }
+  } else if (!result.reading) {
+    draft = { ...await gatherChapterList(result, null, isCurrent), input };
+    if (!isCurrent()) return;
   }
   if (state.mode === 'add') {
     const existing = library.find([input, result.url, draft.sourceUrl]);
@@ -189,6 +264,9 @@ function configureSession() {
   webSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   webSession.setPermissionCheckHandler(() => false);
   webSession.on('will-download', event => event.preventDefault());
+  webSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+    callback({ cancel: isAdRequest(details) });
+  });
   webSession.protocol.handle('ke-truyen-mau', demoPage);
   session.defaultSession.protocol.handle('ke-truyen-cover', request => {
     const { hostname, pathname } = new URL(request.url);
@@ -266,6 +344,13 @@ function routes() {
         library.setProblem(book.id, result.kind === 'ok' ? null : { kind: result.kind, url }, url);
       }
       return library.get(id);
+    },
+    refreshChapters: async (_event, id) => {
+      const book = library.get(id);
+      if (!book) throw new Error('Không tìm thấy truyện.');
+      const refreshed = await refreshChapterList(book);
+      if (!refreshed) throw new Error('Chưa tải được danh sách chương từ nguồn. Hãy thử lại.');
+      return refreshed;
     },
     read: async (_event, id, target, assigned) => {
       const book = library.get(id);

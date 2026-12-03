@@ -156,6 +156,8 @@ h1, h2, h3, p { margin: 0; }
 .status-box .text-button { margin-left: auto; }
 .detail-section { margin-top: 25px; }
 .chapter-list { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; overflow: hidden; }
+.chapter-refresh { margin-left: auto; }
+.catalogue-note { margin-bottom: 10px; }
 .chapter-list button { font-size: 14px; width: 100%; display: flex; gap: 9px; align-items: center; padding: 12px 14px; text-align: left; }
 .chapter-list button + button { border-top: 1px solid var(--border); }
 .chapter-list button:hover { background: var(--accent-bg); }

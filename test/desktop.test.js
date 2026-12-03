@@ -5,6 +5,8 @@ const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { _electron } = require('playwright-core');
 const { fixture } = require('./fixtures');
+const { Library } = require('../src/library');
+const { isAdRequest } = require('../src/reader-format');
 
 const project = path.join(__dirname, '..');
 const executablePath = require('electron');
@@ -34,6 +36,39 @@ async function openDetails(shell, title = 'Đèn phố mưa') {
 async function inReader(desktop, script) {
   return desktop.evaluate((_electron, code) => globalThis.keTruyenTest.web().executeJavaScript(code), script);
 }
+
+test('Cho phép TruyenQQ tải yêu cầu của trang mà vẫn lọc quảng cáo trên nguồn khác', () => {
+  const request = { url: 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js', resourceType: 'script' };
+  const chapterURL = 'https://truyenqq.com.vn/cuon-truyen/chapter-51';
+  assert.equal(isAdRequest({ ...request, frame: { top: { url: chapterURL } } }), false);
+  assert.equal(isAdRequest({ ...request, frame: null, initiatorOrigin: 'https://www.truyenqq.com.vn' }), false);
+  assert.equal(isAdRequest({ ...request, referrer: chapterURL }), false);
+  assert.equal(isAdRequest({ ...request, frame: null, initiatorOrigin: 'https://truyenqq.com.vn.example.test' }), true);
+  assert.equal(isAdRequest({ ...request, frame: null, referrer: 'https://example.test/chapter-1' }), true);
+  assert.equal(isAdRequest({ ...request, resourceType: 'mainFrame' }), false);
+});
+
+test('Dữ liệu cũ bỏ chương lẫn từ bộ được đề xuất và quay lại chương đã dán', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'ke-truyen-mixed-catalog-'));
+  const file = path.join(directory, 'thu-vien.sqlite');
+  const start = 'https://example.test/truyen-tranh/bo-dang-doc/chuong-1';
+  const unrelated = 'https://example.test/truyen-tranh/bo-goi-y/chuong-733';
+  const valid = { label: 'Chương 1', url: start };
+  const wrong = { label: 'Chương 733', url: unrelated };
+  const legacy = new Library(file);
+  const { book: old } = legacy.create({ title: 'Bộ đang đọc' }, { sourceUrl: start, url: start, chapters: [valid] }, null);
+  legacy.db.prepare('UPDATE books SET chapters = ?, progress = ? WHERE id = ?')
+    .run(JSON.stringify([valid, wrong]), JSON.stringify(wrong), old.id);
+  legacy.register(old.id, [unrelated]);
+  legacy.db.close();
+  const fixed = new Library(file);
+  try {
+    const book = fixed.get(old.id);
+    assert.deepEqual(book.chapters, [valid]);
+    assert.deepEqual(book.progress, { ...valid, position: null });
+    assert.equal(fixed.find([unrelated]), null);
+  } finally { fixed.db.close(); }
+});
 
 test('Kệ Truyện qua giao diện desktop Windows', { timeout: 125000 }, async t => {
   const hosted = await fixture();
@@ -213,5 +248,84 @@ test('Kệ Truyện qua giao diện desktop Windows', { timeout: 125000 }, async
       await sample.shell.getByRole('button', { name: /Chương 1 · Một ngọn đèn trong mưa/ }).click();
       await waitText(sample.shell, /Đã lưu Chương 1/);
     } finally { await sample.desktop.close(); }
+  });
+
+  await t.test('Bổ sung. Bổ sung chương cho thư viện cũ, sắp đúng thứ tự và chỉ ẩn vùng quảng cáo', async () => {
+    const hostedPicker = await fixture({ chapterPicker: true });
+    t.after(() => hostedPicker.close());
+    const profile = await mkdtemp(path.join(tmpdir(), 'ke-truyen-old-catalog-'));
+    const oldURL = hostedPicker.origin + '/chuong/2';
+    const label = 'Chương 2 · Nhịp cầu đá';
+    const legacy = new Library(path.join(profile, 'thu-vien.sqlite'));
+    try {
+      legacy.create({ title: 'Truyện đã lưu một chương' },
+        { sourceUrl: oldURL, url: oldURL, input: oldURL, chapter: label, chapters: [{ url: oldURL, label }] }, null);
+    } finally { legacy.db.close(); }
+    const app = await launch(profile);
+    try {
+      await click(app.shell, 'card-read');
+      await waitText(app.shell, 'Đã lưu ' + label);
+      const options = await app.shell.locator('#reader-chapter option').allTextContents();
+      assert.deepEqual(options.slice(1), ['Chương 1 · Mưa đầu mùa', label, 'Chương 3 · Buổi sớm']);
+      assert.equal(await inReader(app.desktop, 'getComputedStyle(document.querySelector(".adsbygoogle")).display'), 'none');
+      assert.notEqual(await inReader(app.desktop, 'getComputedStyle(document.querySelector("[data-page-number]")).display'), 'none');
+      await click(app.shell, 'next');
+      await waitText(app.shell, 'Đã lưu Chương 3 · Buổi sớm');
+      await click(app.shell, 'previous');
+      await waitText(app.shell, 'Đã lưu ' + label);
+      await click(app.shell, 'home');
+      await openDetails(app.shell, 'Truyện đã lưu một chương');
+      assert.equal(await app.shell.locator('.chapter-list button').count(), 3);
+    } finally { await app.desktop.close(); }
+  });
+
+  await t.test('Bổ sung. Mở đúng bộ từ link chương và bỏ chương của bộ được đề xuất', async () => {
+    const source = await fixture({ zetCatalog: true });
+    t.after(() => source.close());
+    const series = source.origin + '/truyen-tranh/truyen-dang-doc';
+    const options = [1, 2, 3].map(number => 'Chương ' + number + ' | ' + series + '/chuong-' + number);
+    await click(shell, 'home');
+    await paste(shell, series);
+    await field(shell, 'title').waitFor();
+    assert.equal(await field(shell, 'chapters').inputValue(), options.join('\n'));
+    await click(shell, 'cancel-preview');
+    await paste(shell, series + '/chuong-1');
+    await field(shell, 'title').waitFor();
+    assert.equal(await field(shell, 'title').inputValue(), 'Truyện đang đọc');
+    assert.equal(await field(shell, 'chapters').inputValue(), options.join('\n'));
+    await submit(shell, 'save-preview');
+    await shell.getByRole('heading', { name: 'Truyện đang đọc', exact: true }).waitFor();
+    assert.equal(await shell.locator('.chapter-list button').count(), 3);
+    await click(shell, 'read');
+    await waitText(shell, 'Đã lưu Chương 1');
+    assert.equal(await inReader(desktop, 'location.href'), series + '/chuong-1');
+    await click(shell, 'next');
+    await waitText(shell, 'Đã lưu Chương 2');
+    assert.equal(await inReader(desktop, 'location.href'), series + '/chuong-2');
+  });
+
+  await t.test('Bổ sung. Thu đủ chương qua nút tải thêm, cuộn và phân trang', async () => {
+    const hosted = await fixture({ publicCatalogues: true });
+    t.after(() => hosted.close());
+    await click(shell, 'home');
+    for (const [slug, count] of [['tai-them', 97], ['tai-khi-cuon', 97], ['phan-trang', 6]]) {
+      const source = hosted.origin + '/truyen-tranh/' + slug;
+      await paste(shell, source);
+      await field(shell, 'title').waitFor();
+      const chapters = (await field(shell, 'chapters').inputValue()).split('\n');
+      assert.equal(chapters.length, count, slug);
+      assert.equal(chapters[0], 'Chương 0 | ' + source + '/chap-10');
+      assert.equal(chapters.at(-1), 'Chương ' + (count - 1) + ' | ' + source + '/chap-' + (count + 9));
+      assert.equal(await inReader(desktop, 'document.body.dataset.expanded || ""'), '');
+      await click(shell, 'cancel-preview');
+    }
+    await paste(shell, hosted.origin + '/truyen-tranh/trang-loi');
+    await waitText(shell, 'Nguồn còn chương chưa tải.');
+    assert.equal((await field(shell, 'chapters').inputValue()).split('\n').length, 4);
+    await submit(shell, 'save-preview');
+    await waitText(shell, '4/6 chương', { exact: true });
+    await click(shell, 'refresh-chapters');
+    await waitText(shell, 'Đã lưu các chương tìm được. Nguồn còn chương chưa tải.', { exact: true });
+    assert.equal(await shell.locator('.chapter-list button').count(), 4);
   });
 });
